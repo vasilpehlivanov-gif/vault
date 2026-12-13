@@ -14,7 +14,7 @@ class LiquidBar extends StatefulWidget {
 
 class _BarState extends State<LiquidBar> {
   static const items = [(Icons.home_rounded, 'Home'), (Icons.lock_rounded, 'Vault'),
-    (Icons.bar_chart_rounded, 'Stats'), (Icons.search_rounded, 'Search')];
+    (Icons.bar_chart_rounded, 'Stats'), (Icons.search_rounded, 'Search'), (Icons.graphic_eq_rounded, 'Beats')];
   double? x; // finger position in tab units while held
 
   @override

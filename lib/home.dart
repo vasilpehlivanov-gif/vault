@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 import 'dart:ui' show ImageFilter;
+import 'beats.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'main.dart';
@@ -49,7 +50,7 @@ class _ShellState extends State<AppleShell> {
     extendBody: true,
     body: SafeArea(bottom: false, child: AnimatedSwitcher(duration: const Duration(milliseconds: 250),
       child: KeyedSubtree(key: ValueKey(tab),
-          child: [HomeTab(), LibraryTab(), StatsPage(), SearchPage()][tab]))),
+          child: [HomeTab(), LibraryTab(), StatsPage(), SearchPage(), BeatsPage()][tab]))),
     bottomNavigationBar: SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const MiniPlayer(),
       Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
