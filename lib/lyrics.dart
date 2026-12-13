@@ -137,10 +137,9 @@ class _SyncState extends State<SyncPage> {
         ])));
   }
 
-  Widget _big(IconData icon, Color bgc, Color fg, VoidCallback f) => Expanded(child: FilledButton(
-      style: FilledButton.styleFrom(backgroundColor: bgc, foregroundColor: fg, padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
-      onPressed: f, child: Icon(icon, size: 40)));
+  Widget _big(IconData icon, Color bgc, Color fg, VoidCallback f) => Expanded(child: Bounce(scale: .93, onTap: f,
+      child: Glass(radius: 22, color: bgc == Colors.white ? red.withOpacity(.6) : null, padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: Icon(icon, size: 40, color: bgc == Colors.white ? Colors.white : Colors.white70)))));
 
   @override
   Widget build(BuildContext c) => ambient(Scaffold(

@@ -275,14 +275,13 @@ void collDialog(BuildContext c, {Coll? k}) {
   final n = TextEditingController(text: k?.name ?? '');
   String kind = k == null || k.kind.isEmpty ? '' : kindLabel(k.kind);
   final opts = {...kinds, if (kind.isNotEmpty) kind};
-  showModalBottomSheet(context: c, isScrollControlled: true, useSafeArea: true, backgroundColor: surf,
-    builder: (_) => StatefulBuilder(builder: (ctx, set) => Padding(
-      padding: EdgeInsets.fromLTRB(22, 22, 22, MediaQuery.of(ctx).viewInsets.bottom + 28),
+  showGlass(c, (_) => StatefulBuilder(builder: (ctx, set) => Padding(
+      padding: EdgeInsets.fromLTRB(22, 10, 22, MediaQuery.of(ctx).viewInsets.bottom + 28),
       child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(k == null ? 'New project' : 'Edit project', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
         const SizedBox(height: 16),
         TextField(controller: n, cursorColor: red, style: const TextStyle(fontSize: 18),
-            decoration: InputDecoration(hintText: 'Project name', filled: true, fillColor: bg,
+            decoration: InputDecoration(hintText: 'Project name', filled: true, fillColor: Colors.white.withOpacity(.08),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none))),
         const SizedBox(height: 18),
         const Text('TAG', style: TextStyle(color: grey, fontSize: 11, letterSpacing: 2)),
@@ -362,17 +361,16 @@ Widget trow(BuildContext c, Track t, List<Track> list, {int? n, Coll? from}) {
 }
 
 void trackMenu2(BuildContext c, Track t, {Coll? from}) {
-  Widget row(IconData i, String s, VoidCallback f, {Color? col}) => ListTile(
-      leading: Icon(i, color: col), title: Text(s, style: TextStyle(color: col)),
-      onTap: () { Navigator.pop(c); f(); });
-  showModalBottomSheet(context: c, backgroundColor: float, builder: (_) => SafeArea(child: Wrap(children: [
-    row(Icons.play_arrow, 'Play', () => S.i.play([t], 0)),
-    row(Icons.edit_outlined, 'Edit details, rename & tags', () => editTrack(c, t)),
-    row(Icons.playlist_add, 'Add to collection', () => addToColl(c, t)),
-    if (from != null) row(Icons.remove_circle_outline, 'Remove from this collection', () { from.ids.remove(t.id); S.i.save(); }),
-    row(Icons.delete_outline, 'Delete', () async {
+  Widget row(int n, IconData i, String s, VoidCallback f, {Color? col}) => glassItem(i, s, () { Navigator.pop(c); f(); }, color: col, n: n);
+  showGlass(c, (_) => Column(mainAxisSize: MainAxisSize.min, children: [
+    row(0, Icons.play_arrow_rounded, 'Play', () => S.i.play([t], 0)),
+    row(1, Icons.edit_outlined, 'Edit details, rename & tags', () => editTrack(c, t)),
+    row(2, Icons.playlist_add_rounded, 'Add to collection', () => addToColl(c, t)),
+    if (from != null) row(3, Icons.remove_circle_outline, 'Remove from this collection', () { from.ids.remove(t.id); S.i.save(); }),
+    row(4, Icons.delete_outline_rounded, 'Delete', () async {
       if (await confirm(c, 'Delete "${t.title}"? The audio file will be removed.')) S.i.delete(t);
     }, col: red),
-  ])));
+    const SizedBox(height: 8),
+  ]));
 }
 

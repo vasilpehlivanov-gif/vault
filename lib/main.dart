@@ -11,6 +11,7 @@ import 'lyrics.dart';
 import 'cfg.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'extra.dart';
+import 'glass.dart';
 import 'player.dart';
 export 'player.dart';
 
@@ -110,6 +111,21 @@ class S extends ChangeNotifier {
     save();
   }
 
+  void moveInQueue(int from, int to) {
+    if (to > from) to--;
+    final now = cur;
+    queue.insert(to, queue.removeAt(from));
+    if (now != null) idx = queue.indexOf(now);
+    notifyListeners();
+  }
+
+  void removeFromQueue(int i) {
+    if (i == idx || i < 0 || i >= queue.length) return;
+    queue.removeAt(i);
+    if (i < idx) idx--;
+    notifyListeners();
+  }
+
   Future<void> play(List<Track> q, int i) async { queue = List.of(q); idx = i; await _load(); }
 
   Future<void> _load() async {
@@ -189,7 +205,10 @@ String fmt(Duration d) =>
 
 void toast(BuildContext c, String m) {
   if (m.isEmpty) return;
-  ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m), backgroundColor: surf));
+  ScaffoldMessenger.of(c).showSnackBar(SnackBar(behavior: SnackBarBehavior.floating, backgroundColor: Colors.transparent,
+      elevation: 0, padding: EdgeInsets.zero, duration: const Duration(milliseconds: 2600),
+      content: Glass(radius: 24, tint: .4, padding: const EdgeInsets.all(16),
+          child: Text(m, style: const TextStyle(fontWeight: FontWeight.w600)))));
 }
 
 class Shell extends StatefulWidget {
@@ -263,26 +282,18 @@ Widget _tile(BuildContext c, Track t, List<Track> list, Widget? trailing) {
 }
 
 void trackMenu(BuildContext c, Track t) {
-  showModalBottomSheet(context: c, backgroundColor: surf, builder: (_) => SafeArea(child: Wrap(children: [
-    ListTile(leading: const Icon(Icons.edit), title: const Text('Edit details & notes'),
-        onTap: () { Navigator.pop(c); editTrack(c, t); }),
-    ListTile(leading: const Icon(Icons.playlist_add), title: const Text('Add to album / playlist'),
-        onTap: () { Navigator.pop(c); addToColl(c, t); }),
-    ListTile(leading: Icon(Icons.delete_outline, color: red), title: const Text('Delete'),
-        onTap: () async {
-          Navigator.pop(c);
-          if (await confirm(c, 'Delete "${t.title}"? The audio file will be removed.')) S.i.delete(t);
-        }),
-  ])));
+  showGlass(c, (x) => Column(mainAxisSize: MainAxisSize.min, children: [
+    glassItem(Icons.edit_outlined, 'Edit details & notes', () { Navigator.pop(x); editTrack(c, t); }),
+    glassItem(Icons.playlist_add_rounded, 'Add to album / playlist', () { Navigator.pop(x); addToColl(c, t); }, n: 1),
+    glassItem(Icons.delete_outline_rounded, 'Delete', () async {
+      Navigator.pop(x);
+      if (await confirm(c, 'Delete "${t.title}"? The audio file will be removed.')) S.i.delete(t);
+    }, color: red, n: 2),
+    const SizedBox(height: 8),
+  ]));
 }
 
-Future<bool> confirm(BuildContext c, String m) async =>
-    await showDialog<bool>(context: c, builder: (_) => AlertDialog(
-      backgroundColor: surf, content: Text(m),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Confirm', style: TextStyle(color: red))),
-      ])) ?? false;
+Future<bool> confirm(BuildContext c, String m) => glassConfirm(c, m);
 
 void editTrack(BuildContext c, Track t) {
   final title = TextEditingController(text: t.title);
@@ -293,16 +304,11 @@ void editTrack(BuildContext c, Track t) {
   final notes = TextEditingController(text: t.notes);
   final lyrics = TextEditingController(text: t.lyrics);
   String artwork = t.artwork;
-  showModalBottomSheet(context: c, isScrollControlled: true, useSafeArea: true,
-    backgroundColor: surf, shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-    builder: (sheetContext) => StatefulBuilder(builder: (context, refresh) =>
+  showGlass(c, (sheetContext) => StatefulBuilder(builder: (context, refresh) =>
       Padding(padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.of(context).viewInsets.bottom + 24),
         child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min, children: [
-            Center(child: Container(width: 38, height: 4, decoration: BoxDecoration(
-              color: Colors.white24, borderRadius: BorderRadius.circular(4)))),
-            const SizedBox(height: 18),
+            const SizedBox(height: 6),
             Text('EDIT TRACK', style: TextStyle(fontSize: 12, letterSpacing: 3,
               color: red, fontWeight: FontWeight.bold)),
             const SizedBox(height: 18),
@@ -334,7 +340,7 @@ void editTrack(BuildContext c, Track t) {
               ('Notes', notes, 3), ('Lyrics · format: [mm:ss] lyric', lyrics, 7),
             ]) ...[
               TextField(controller: item.$2, maxLines: item.$3,
-                decoration: InputDecoration(labelText: item.$1, filled: true, fillColor: bg,
+                decoration: InputDecoration(labelText: item.$1, filled: true, fillColor: Colors.white.withOpacity(.08),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(14),
                     borderSide: BorderSide.none))),
               const SizedBox(height: 10),
@@ -357,23 +363,20 @@ void editTrack(BuildContext c, Track t) {
 
 void addToColl(BuildContext c, Track t) {
   final cs = S.i.colls;
-  showModalBottomSheet(context: c, backgroundColor: surf, builder: (_) => SafeArea(
-    child: cs.isEmpty
-        ? const Padding(padding: EdgeInsets.all(24), child: Text('Create an album or playlist first.'))
-        : ListView(shrinkWrap: true, children: [
-            for (final k in cs)
-              ListTile(
-                leading: Icon(k.kind == 'album' ? Icons.album : Icons.queue_music),
-                title: Text(k.name),
-                trailing: k.ids.contains(t.id) ? Icon(Icons.check, color: red) : null,
-                onTap: () {
-                  if (!k.ids.contains(t.id)) k.ids.add(t.id);
-                  S.i.save();
-                  Navigator.pop(c);
-                },
-              ),
-          ]),
-  ));
+  showGlass(c, (x) => cs.isEmpty
+      ? const Padding(padding: EdgeInsets.all(28), child: Text('Create an album or playlist first.'))
+      : ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+          for (int i = 0; i < cs.length; i++) Appear(i, child: ListTile(
+            leading: Icon(cs[i].kind == 'album' ? Icons.album : Icons.queue_music),
+            title: Text(cs[i].name),
+            trailing: cs[i].ids.contains(t.id) ? Icon(Icons.check_circle_rounded, color: red) : null,
+            onTap: () {
+              buzz();
+              if (!cs[i].ids.contains(t.id)) cs[i].ids.add(t.id);
+              S.i.save();
+              Navigator.pop(x);
+            })),
+        ]));
 }
 
 class Home extends StatelessWidget {
@@ -479,16 +482,12 @@ class TrackListPage extends StatelessWidget {
 
 void pickTracks(BuildContext c, Coll k) {
   String q = '';
-  showModalBottomSheet(context: c, isScrollControlled: true, useSafeArea: true, backgroundColor: surf,
-    clipBehavior: Clip.antiAlias,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-    builder: (_) => StatefulBuilder(builder: (ctx, set) {
+  showGlass(c, (_) => StatefulBuilder(builder: (ctx, set) {
       final list = S.i.tracks.where((t) => '${t.title} ${t.artist}'.toLowerCase().contains(q)).toList();
       return FractionallySizedBox(heightFactor: .92, child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: Column(children: [
-          const SizedBox(height: 10),
-          Container(width: 40, height: 4, color: Colors.white24),
+          const SizedBox(height: 4),
           Padding(padding: const EdgeInsets.fromLTRB(20, 10, 12, 10), child: Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Add songs', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
@@ -510,7 +509,7 @@ void pickTracks(BuildContext c, Coll k) {
           Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: TextField(
               onChanged: (v) => set(() => q = v.trim().toLowerCase()),
               decoration: InputDecoration(hintText: 'Search your songs', prefixIcon: const Icon(Icons.search),
-                  filled: true, fillColor: bg, border: OutlineInputBorder(
+                  filled: true, fillColor: Colors.white.withOpacity(.08), border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)))),
           Expanded(child: list.isEmpty
               ? const Center(child: Text('No songs found', style: TextStyle(color: Colors.white54)))

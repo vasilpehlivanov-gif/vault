@@ -1,39 +1,91 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'main.dart';
+import 'v2.dart';
 import 'lyrics.dart';
 import 'glass.dart';
 import 'cfg.dart';
 import 'extra.dart';
 
+/// Cross-fades and slides when [k] changes (track titles, artwork).
+Widget swap(Widget child, {Object? k, int ms = 340}) => AnimatedSwitcher(duration: Duration(milliseconds: ms),
+    transitionBuilder: (w, a) => FadeTransition(opacity: a,
+        child: SlideTransition(position: Tween(begin: const Offset(0, .3), end: Offset.zero).animate(a), child: w)),
+    layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, if (cur != null) cur]),
+    child: KeyedSubtree(key: ValueKey(k), child: child));
+
+void openPlayer(BuildContext c) => showModalBottomSheet(context: c, isScrollControlled: true, useSafeArea: true,
+    backgroundColor: bg, clipBehavior: Clip.antiAlias,
+    sheetAnimationStyle: const AnimationStyle(duration: Duration(milliseconds: 520), reverseDuration: Duration(milliseconds: 340),
+        curve: Curves.easeOutQuart, reverseCurve: Curves.easeInCubic),
+    builder: (_) => const FullPlayer());
+
+/// Play and pause that morph into each other.
+class PlayPause extends StatefulWidget {
+  final double size;
+  const PlayPause({super.key, this.size = 58});
+  @override
+  State<PlayPause> createState() => _PlayPauseState();
+}
+
+class _PlayPauseState extends State<PlayPause> with SingleTickerProviderStateMixin {
+  late final AnimationController a = AnimationController(vsync: this, duration: const Duration(milliseconds: 340), value: S.i.p.playing ? 1 : 0);
+  late final Animation<double> curve = CurvedAnimation(parent: a, curve: Curves.easeInOutCubic);
+  StreamSubscription<bool>? sub;
+
+  @override
+  void initState() {
+    super.initState();
+    sub = S.i.p.playingStream.listen((on) => on ? a.forward() : a.reverse());
+  }
+
+  @override
+  void dispose() {
+    sub?.cancel();
+    a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) => Bounce(scale: .82, onTap: () { buzz(); S.i.p.playing ? S.i.p.pause() : S.i.p.play(); },
+      child: Padding(padding: const EdgeInsets.all(6),
+          child: AnimatedIcon(icon: AnimatedIcons.play_pause, progress: curve, size: widget.size, color: Colors.white)));
+}
+
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
   @override
-  Widget build(BuildContext c) => ListenableBuilder(listenable: S.i, builder: (c, _) => _bar(c));
+  Widget build(BuildContext c) => ListenableBuilder(listenable: S.i, builder: (c, _) => AnimatedSize(
+      duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic,
+      child: AnimatedSwitcher(duration: const Duration(milliseconds: 420), switchInCurve: Curves.easeOutCubic,
+          transitionBuilder: (w, a) => FadeTransition(opacity: a,
+              child: SlideTransition(position: Tween(begin: const Offset(0, .6), end: Offset.zero).animate(a), child: w)),
+          child: S.i.cur == null ? const SizedBox(key: ValueKey('none'), width: double.infinity) : _bar(c, S.i.cur!))));
 
-  Widget _bar(BuildContext c) {
-    final t = S.i.cur;
-    if (t == null) return const SizedBox();
-    return Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 4), child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => showModalBottomSheet(context: c, isScrollControlled: true, useSafeArea: true,
-          backgroundColor: bg, clipBehavior: Clip.antiAlias, builder: (_) => const FullPlayer()),
-      child: Glass(radius: 40, padding: const EdgeInsets.all(8), child: Row(children: [
-        Padding(padding: const EdgeInsets.only(left: 4), child: trackArt(t, 40)),
-        const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text(t.artist.isEmpty ? 'VAULT' : t.artist, maxLines: 1, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-        ])),
-        IconButton(iconSize: 30, icon: Icon(S.i.p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
-            onPressed: () { buzz(); S.i.p.playing ? S.i.p.pause() : S.i.p.play(); }),
-        IconButton(iconSize: 30, icon: const Icon(Icons.fast_forward_rounded), onPressed: () { buzz(); S.i.next(); }),
-      ])),
-    ));
-  }
+  Widget _bar(BuildContext c, Track t) => Padding(key: const ValueKey('bar'), padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+    child: Bounce(scale: .975, onTap: () => openPlayer(c),
+      child: Glass(radius: 40, padding: const EdgeInsets.fromLTRB(8, 8, 8, 8), child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Padding(padding: const EdgeInsets.only(left: 4), child: AnimatedSwitcher(duration: const Duration(milliseconds: 420),
+              child: KeyedSubtree(key: ValueKey(t.id), child: trackArt(t, 40)))),
+          const SizedBox(width: 12),
+          Expanded(child: swap(Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(t.artist.isEmpty ? 'VAULT' : t.artist, maxLines: 1, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+          ]), k: t.id)),
+          const PlayPause(size: 30),
+          Bounce(onTap: () { buzz(); S.i.next(); }, child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.fast_forward_rounded, size: 30))),
+        ]),
+        StreamBuilder<Duration>(stream: S.i.p.positionStream, builder: (_, __) {
+          final d = S.i.p.duration?.inMilliseconds ?? 0;
+          final v = d <= 0 ? 0.0 : (S.i.p.position.inMilliseconds / d).clamp(0.0, 1.0);
+          return Padding(padding: const EdgeInsets.fromLTRB(8, 6, 8, 2), child: ClipRRect(borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(value: v, minHeight: 3, backgroundColor: Colors.white12, color: red)));
+        }),
+      ]))));
 }
 
 class FullPlayer extends StatefulWidget {
@@ -45,9 +97,8 @@ class FullPlayer extends StatefulWidget {
 class _PlayerState extends State<FullPlayer> {
   bool words = false;
 
-  Widget _btn(IconData i, VoidCallback f, {double size = 26, Color color = Colors.white}) => IconButton(
-      iconSize: size, color: color, icon: Icon(i),
-      onPressed: () { buzz(); f(); });
+  Widget _btn(IconData i, VoidCallback f, {double size = 26, Color color = Colors.white}) => Bounce(
+      onTap: () { buzz(); f(); }, child: Padding(padding: const EdgeInsets.all(10), child: Icon(i, size: size, color: color)));
 
   void _jump(int way) {
     final to = S.i.p.position + Duration(seconds: way * Cfg.d('jump').round());
@@ -55,41 +106,62 @@ class _PlayerState extends State<FullPlayer> {
     S.i.p.seek(to < Duration.zero ? Duration.zero : (to > end ? end : to));
   }
 
-  void _queue() => showModalBottomSheet(context: context, backgroundColor: surf, isScrollControlled: true,
-    builder: (x) => FractionallySizedBox(heightFactor: .7, child: StatefulBuilder(builder: (x, set) => Column(children: [
-      ListTile(title: const Text('Playing Next', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          _btn(Icons.shuffle, () => set(() => S.i.shuffle = !S.i.shuffle), color: S.i.shuffle ? red : Colors.white54),
-          _btn(S.i.repeat == 2 ? Icons.repeat_one : Icons.repeat, () => set(() => S.i.repeat = (S.i.repeat + 1) % 3),
-              color: S.i.repeat > 0 ? red : Colors.white54),
-        ])),
-      Expanded(child: ListView(children: [
-        for (int i = 0; i < S.i.queue.length; i++)
-          ListTile(leading: trackArt(S.i.queue[i], 44), title: Text(S.i.queue[i].title, maxLines: 1),
-              selected: i == S.i.idx, selectedColor: red,
-              onTap: () { S.i.play(S.i.queue, i); Navigator.pop(x); }),
+  void _queue() => showGlass(context, (_) => const QueueSheet(), heightFactor: .74);
+
+  void _more(Track t) => showGlass(context, (x) => Column(mainAxisSize: MainAxisSize.min, children: [
+    glassItem(Icons.edit_outlined, 'Edit song info', () { Navigator.pop(x); editTrack(context, t); }),
+    glassItem(Icons.sync_rounded, 'Add or sync lyrics', () { Navigator.pop(x); go(context, SyncPage(t)); }, n: 1),
+    glassItem(Icons.playlist_add_rounded, 'Add to album / playlist', () { Navigator.pop(x); addToColl(context, t); }, n: 2),
+    glassItem(Icons.bedtime_outlined, 'Sleep timer', () { Navigator.pop(x); _sleep(); }, n: 3),
+    const SizedBox(height: 8),
+  ]));
+
+  Widget _chip(String label, VoidCallback f) => Bounce(scale: .92, onTap: () { buzz(); f(); }, child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), color: Colors.white.withOpacity(.12),
+          border: Border.all(color: Colors.white.withOpacity(.16))),
+      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700))));
+
+  void _sleep() => showGlass(context, (x) => ListenableBuilder(listenable: Sleep.i, builder: (_, __) {
+    final z = Sleep.i, l = z.left;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(24, 6, 24, 14), child: Row(children: [
+        const Expanded(child: Text('Sleep Timer', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
+        if (z.on) Text('${l.inMinutes}:${(l.inSeconds % 60).toString().padLeft(2, '0')}',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: red)),
       ])),
-    ]))));
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 22), child: Wrap(spacing: 10, runSpacing: 10, children: [
+        for (final m in const [5, 10, 15, 30, 45, 60]) _chip('$m min', () { z.set(Duration(minutes: m)); Navigator.pop(x); }),
+        _chip('End of song', () {
+          final d = S.i.p.duration;
+          if (d != null) z.set(d - S.i.p.position + const Duration(milliseconds: 400));
+          Navigator.pop(x);
+        }),
+      ])),
+      const SizedBox(height: 10),
+      if (z.on) glassItem(Icons.timer_off_rounded, 'Turn off timer', () { z.cancel(); Navigator.pop(x); }, color: red),
+      const SizedBox(height: 14),
+    ]);
+  }));
 
-  void _more(Track t) => showModalBottomSheet(context: context, backgroundColor: surf, builder: (x) => SafeArea(
-    child: Column(mainAxisSize: MainAxisSize.min, children: [
-      ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Edit song info'),
-          onTap: () { Navigator.pop(x); editTrack(context, t); }),
-      ListTile(leading: const Icon(Icons.sync), title: const Text('Add or sync lyrics'),
-          onTap: () { Navigator.pop(x); Navigator.push(context, MaterialPageRoute(builder: (_) => SyncPage(t))); }),
-    ])));
-
-  Widget _titles(Track t, double size) => Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _titles(Track t, double size) => Expanded(child: swap(Column(crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min, children: [
     Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: size, fontWeight: FontWeight.w700)),
     Text(t.artist.isEmpty ? 'VAULT' : t.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: size, color: Colors.white60)),
-  ]));
+  ]), k: '${t.id}$size'));
 
-  List<Widget> _actions(Track t) => [
-    _btn(Favs.ids.contains(t.id) ? Icons.star_rounded : Icons.star_outline_rounded, () => Favs.toggle(t)),
-    _btn(Icons.more_horiz, () => _more(t)),
-  ];
+  List<Widget> _actions(Track t) {
+    final fav = Favs.ids.contains(t.id);
+    return [
+      Bounce(onTap: () { buzz(); Favs.toggle(t); }, child: Padding(padding: const EdgeInsets.all(10),
+          child: AnimatedSwitcher(duration: const Duration(milliseconds: 420),
+              transitionBuilder: (w, a) => ScaleTransition(scale: a.drive(CurveTween(curve: Curves.elasticOut)), child: w),
+              child: Icon(fav ? Icons.star_rounded : Icons.star_outline_rounded, key: ValueKey(fav), size: 26,
+                  color: fav ? const Color(0xFFFFD54A) : Colors.white)))),
+      _btn(Icons.more_horiz, () => _more(t)),
+    ];
+  }
 
   @override
   Widget build(BuildContext c) => ListenableBuilder(listenable: S.i, builder: (c, _) {
@@ -97,26 +169,35 @@ class _PlayerState extends State<FullPlayer> {
     if (t == null) return const SizedBox();
     final path = artPath(t);
     return Stack(fit: StackFit.expand, children: [
-      DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [const Color(0xFF6B6568), Color.lerp(red, Colors.black, .72)!]))),
-      if (path.isNotEmpty) ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: Cfg.d('artBlur'), sigmaY: Cfg.d('artBlur'), tileMode: TileMode.mirror),
-          child: Image.file(File(path), fit: BoxFit.cover)),
-      if (path.isNotEmpty) ColoredBox(color: Colors.black.withOpacity(.42)),
+      AnimatedSwitcher(duration: const Duration(milliseconds: 700), child: KeyedSubtree(key: ValueKey(path), child: Stack(fit: StackFit.expand, children: [
+        DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [const Color(0xFF6B6568), Color.lerp(red, Colors.black, .72)!]))),
+        if (path.isNotEmpty) ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: Cfg.d('artBlur'), sigmaY: Cfg.d('artBlur'), tileMode: TileMode.mirror),
+            child: Image.file(File(path), fit: BoxFit.cover)),
+        if (path.isNotEmpty) ColoredBox(color: Colors.black.withOpacity(.42)),
+      ]))),
       SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(28, 10, 28, 8), child: Column(children: [
         Container(width: 40, height: 5, decoration: BoxDecoration(color: Colors.white38, borderRadius: BorderRadius.circular(3))),
         const SizedBox(height: 16),
-        Expanded(child: AnimatedSwitcher(duration: const Duration(milliseconds: 350), child: words
+        Expanded(child: AnimatedSwitcher(duration: const Duration(milliseconds: 420), switchInCurve: Curves.easeOutCubic,
+            transitionBuilder: (w, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .96, end: 1.0).animate(a), child: w)),
+            child: words
             ? Column(key: const ValueKey('words'), children: [
                 Row(children: [trackArt(t, 58), const SizedBox(width: 12), _titles(t, 15), ..._actions(t)]),
                 Expanded(child: LyricsView(t, key: ValueKey(t.id))),
               ])
             : Column(key: const ValueKey('art'), children: [
-                Expanded(child: LayoutBuilder(builder: (_, box) => Center(child: AnimatedScale(
+                Expanded(child: LayoutBuilder(builder: (_, box) {
+                  final side = min(box.maxWidth, box.maxHeight - 12);
+                  return Center(child: AnimatedScale(
                     scale: s.p.playing || !Cfg.on('shrink') ? 1 : .74,
-                    duration: const Duration(milliseconds: 500), curve: Curves.easeOutBack,
-                    child: DecoratedBox(decoration: const BoxDecoration(boxShadow: [
-                        BoxShadow(color: Colors.black45, blurRadius: 30, offset: Offset(0, 14))]),
-                      child: trackArt(t, min(box.maxWidth, box.maxHeight - 12)))))) ),
+                    duration: const Duration(milliseconds: 600), curve: Curves.easeOutBack,
+                    child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(side / 6),
+                        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 30, offset: Offset(0, 14))]),
+                      child: AnimatedSwitcher(duration: const Duration(milliseconds: 520), switchInCurve: Curves.easeOutCubic,
+                          transitionBuilder: (w, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .9, end: 1.0).animate(a), child: w)),
+                          child: KeyedSubtree(key: ValueKey(t.id), child: trackArt(t, side))))));
+                })),
                 const SizedBox(height: 18),
                 Row(children: [_titles(t, Cfg.d('title')), ..._actions(t)]),
               ]))),
@@ -125,8 +206,7 @@ class _PlayerState extends State<FullPlayer> {
         const SizedBox(height: 10),
         Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
           _btn(Icons.fast_rewind_rounded, () => Cfg.on('jump') ? _jump(-1) : s.prev(), size: 46),
-          _btn(s.p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              () => s.p.playing ? s.p.pause() : s.p.play(), size: Cfg.d('playSize')),
+          PlayPause(size: Cfg.d('playSize') + 6),
           _btn(Icons.fast_forward_rounded, () => Cfg.on('jump') ? _jump(1) : s.next(), size: 46),
         ]),
         const SizedBox(height: 10),
@@ -141,11 +221,71 @@ class _PlayerState extends State<FullPlayer> {
         ])),
         const SizedBox(height: 8),
         Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-          _btn(words ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded, () => setState(() => words = !words)),
-          _btn(Icons.sync, () => Navigator.push(c, MaterialPageRoute(builder: (_) => SyncPage(t)))),
+          Bounce(onTap: () { buzz(); setState(() => words = !words); },
+              child: Padding(padding: const EdgeInsets.all(10), child: QuoteIcon(size: 28, filled: words))),
+          _btn(Icons.sync_rounded, () => go(c, SyncPage(t))),
+          ListenableBuilder(listenable: Sleep.i, builder: (_, __) => _btn(Icons.bedtime_rounded, _sleep,
+              color: Sleep.i.on ? red : Colors.white)),
           _btn(Icons.format_list_bulleted_rounded, _queue),
         ]),
       ]))),
+    ]);
+  });
+}
+
+/// The queue: drag handles to reorder, swipe left to remove.
+class QueueSheet extends StatefulWidget {
+  const QueueSheet({super.key});
+  @override
+  State<QueueSheet> createState() => _QueueState();
+}
+
+class _QueueState extends State<QueueSheet> {
+  Widget _pill(IconData i, bool on, VoidCallback f) => Bounce(scale: .85, onTap: () { buzz(); f(); },
+      child: AnimatedContainer(duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.all(11), margin: const EdgeInsets.only(left: 8),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: on ? red : Colors.white.withOpacity(.12)),
+          child: Icon(i, size: 20, color: Colors.white)));
+
+  Widget _row(int i) {
+    final s = S.i, t = s.queue[i], on = i == s.idx;
+    return Dismissible(key: ValueKey(t.id), direction: on ? DismissDirection.none : DismissDirection.endToStart,
+      onDismissed: (_) { buzz(); s.removeFromQueue(i); },
+      background: Container(alignment: Alignment.centerRight, padding: const EdgeInsets.only(right: 28), color: red.withOpacity(.55),
+          child: const Icon(Icons.delete_outline_rounded)),
+      child: Appear(i, child: ListTile(contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+        leading: Stack(alignment: Alignment.center, children: [
+          trackArt(t, 48),
+          if (on) Container(width: 48, height: 48, decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+              child: Center(child: s.p.playing ? const Eq(22) : const Icon(Icons.pause_rounded, size: 22))),
+        ]),
+        title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w700, color: on ? red : Colors.white)),
+        subtitle: Text(t.artist.isEmpty ? 'VAULT' : t.artist, maxLines: 1, style: const TextStyle(color: Colors.white54)),
+        trailing: ReorderableDragStartListener(index: i, child: const Padding(padding: EdgeInsets.all(10),
+            child: Icon(Icons.drag_handle_rounded, color: Colors.white38))),
+        onTap: () { buzz(); s.play(s.queue, i); },
+      )));
+  }
+
+  @override
+  Widget build(BuildContext c) => ListenableBuilder(listenable: S.i, builder: (c, _) {
+    final s = S.i;
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(22, 6, 14, 8), child: Row(children: [
+        const Expanded(child: Text('Playing Next', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800))),
+        _pill(Icons.shuffle_rounded, s.shuffle, () => setState(() => s.shuffle = !s.shuffle)),
+        _pill(s.repeat == 2 ? Icons.repeat_one_rounded : Icons.repeat_rounded, s.repeat > 0, () => setState(() => s.repeat = (s.repeat + 1) % 3)),
+      ])),
+      Expanded(child: ReorderableListView.builder(buildDefaultDragHandles: false, padding: const EdgeInsets.only(bottom: 20),
+        itemCount: s.queue.length, onReorder: s.moveInQueue,
+        proxyDecorator: (child, i, a) => AnimatedBuilder(animation: a, builder: (_, __) {
+          final v = Curves.easeOut.transform(a.value);
+          return Transform.scale(scale: 1 + .04 * v, child: Material(color: Colors.transparent, child: DecoratedBox(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), color: Colors.white.withOpacity(.16),
+                  boxShadow: [BoxShadow(color: Colors.black45, blurRadius: 22 * v)]), child: child)));
+        }),
+        itemBuilder: (_, i) => _row(i))),
     ]);
   });
 }
@@ -177,7 +317,7 @@ class _ScrubState extends State<ScrubBar> {
       onHorizontalDragCancel: () => setState(() => drag = null),
       onTapUp: (e) => S.i.p.seek(d * (e.localPosition.dx / box.maxWidth).clamp(0.0, 1.0)),
       child: Column(children: [
-        SizedBox(height: 22, child: Center(child: AnimatedContainer(duration: const Duration(milliseconds: 180),
+        SizedBox(height: 22, child: Center(child: AnimatedContainer(duration: const Duration(milliseconds: 220), curve: Curves.easeOutBack,
             height: drag == null ? 7 : 14, child: ClipRRect(borderRadius: BorderRadius.circular(10),
               child: LinearProgressIndicator(value: at, minHeight: 14, backgroundColor: Colors.white24,
                   color: drag == null ? Colors.white60 : Colors.white))))),
@@ -188,6 +328,7 @@ class _ScrubState extends State<ScrubBar> {
   });
 }
 
+/// Lyrics sync line by line: the current line lights up, the rest blur away.
 class LyricsView extends StatefulWidget {
   final Track t;
   const LyricsView(this.t, {super.key});
@@ -196,26 +337,37 @@ class LyricsView extends StatefulWidget {
 }
 
 class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateMixin {
-  late final tick = AnimationController(vsync: this, duration: const Duration(seconds: 1))..repeat();
-  final current = GlobalKey();
+  late final AnimationController breathe = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
+  List<GlobalKey> keys = [];
+  List<Line> lines = [];
+  String raw = '\u0000';
   int last = -2;
+  static const lead = 140; // light the line a touch early so it is already up when sung
 
   @override
   void dispose() {
-    tick.dispose();
+    breathe.dispose();
     super.dispose();
+  }
+
+  void _read() {
+    if (raw == widget.t.lyrics) return;
+    raw = widget.t.lyrics;
+    lines = parseLyrics(raw).where((l) => l.text.isNotEmpty).toList();
+    keys = List.generate(lines.length, (_) => GlobalKey());
   }
 
   @override
   Widget build(BuildContext c) {
-    final lines = parseLyrics(widget.t.lyrics).where((l) => l.text.isNotEmpty).toList();
+    _read();
     if (lines.isEmpty) return const Center(child: Text('No lyrics yet', style: TextStyle(color: Colors.white60)));
     final synced = lines.any((l) => l.ms != null);
+    final first = lines.map((l) => l.ms).whereType<int>().fold<int?>(null, (a, b) => a == null ? b : min(a, b));
     final style = TextStyle(fontSize: Cfg.d('lyricSize') + 6, height: 1.2, fontWeight: FontWeight.w800, letterSpacing: -.5);
     final align = Cfg.on('lyricCenter') ? TextAlign.center : TextAlign.left;
     final bright = Cfg.on('lyricAccent') ? red : Colors.white;
     return StreamBuilder<Duration>(stream: S.i.p.positionStream, builder: (_, sn) {
-      final pos = S.i.p.position.inMilliseconds;
+      final pos = S.i.p.position.inMilliseconds + lead;
       int active = -1;
       for (int i = 0; i < lines.length; i++) {
         final ms = lines[i].ms;
@@ -224,47 +376,62 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
       if (active != last && Cfg.on('follow')) {
         last = active;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          final x = current.currentContext;
-          if (x != null) Scrollable.ensureVisible(x, alignment: .12, duration: const Duration(milliseconds: 600), curve: Curves.easeOutCubic);
+          if (active < 0 || active >= keys.length) return;
+          final x = keys[active].currentContext;
+          if (x != null) Scrollable.ensureVisible(x, alignment: .14, duration: const Duration(milliseconds: 700), curve: Curves.easeOutQuart);
         });
       }
+      final intro = synced && active < 0 && first != null && first > 2500;
       return ShaderMask(blendMode: BlendMode.dstIn,
         shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent], stops: [0, .06, .85, 1]).createShader(r),
         child: SingleChildScrollView(padding: const EdgeInsets.only(top: 30, bottom: 260),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (int i = 0; i < lines.length; i++) _line(lines, i, active, synced, style, align, bright),
+            AnimatedSize(duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic,
+                child: intro ? _dots(pos / (first ?? 1), align) : const SizedBox(width: double.infinity)),
+            for (int i = 0; i < lines.length; i++)
+              _LyricLine(key: keys[i], text: lines[i].text, on: i == active, synced: synced,
+                  far: active < 0 ? 1 : (i - active).abs(), style: style, align: align, bright: bright,
+                  onTap: lines[i].ms == null ? null : () => S.i.p.seek(Duration(milliseconds: lines[i].ms!))),
           ])));
     });
   }
 
-  Widget _line(List<Line> lines, int i, int active, bool synced, TextStyle style, TextAlign align, Color bright) {
-    final l = lines[i];
-    Widget text;
-    if (i == active) {
-      // Lines only have a start time, so the fill is spread across the line.
-      final start = l.ms!;
-      final next = lines.skip(i + 1).map((e) => e.ms).whereType<int>().where((m) => m > start);
-      final length = min(next.isEmpty ? 4000 : next.first - start, 6000);
-      text = AnimatedBuilder(animation: tick, builder: (_, __) {
-        final f = ((S.i.p.position.inMilliseconds - start) / (length * .9)).clamp(0.0, 1.0);
-        final cut = (l.text.length * f).round();
-        return Text.rich(TextSpan(children: [
-          TextSpan(text: l.text.substring(0, cut), style: TextStyle(color: bright)),
-          TextSpan(text: l.text.substring(cut), style: const TextStyle(color: Colors.white38)),
-        ]), textAlign: align, style: style);
-      });
-    } else {
-      final far = active < 0 ? 1 : (i - active).abs();
-      text = Text(l.text, textAlign: align,
-          style: style.copyWith(color: synced ? Colors.white.withOpacity(Cfg.d('lyricDim')) : Colors.white));
-      if (synced) {
-        final blur = min(far * 1.1, 4.0);
-        text = ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.decal), child: text);
-      }
-    }
-    return GestureDetector(key: i == active ? current : null, behavior: HitTestBehavior.opaque,
-        onTap: l.ms == null ? null : () => S.i.p.seek(Duration(milliseconds: l.ms!)),
-        child: Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: text));
+  /// Three dots that fill in and breathe while the intro plays.
+  Widget _dots(double p, TextAlign align) => Padding(padding: const EdgeInsets.fromLTRB(4, 6, 4, 22),
+      child: AnimatedBuilder(animation: breathe, builder: (_, __) => Row(
+          mainAxisAlignment: align == TextAlign.center ? MainAxisAlignment.center : MainAxisAlignment.start,
+          children: [
+        for (int i = 0; i < 3; i++) Container(width: 16, height: 16, margin: const EdgeInsets.only(right: 10),
+            transform: Matrix4.identity()..scale(1 + .1 * sin(2 * pi * breathe.value + i * .7)),
+            transformAlignment: Alignment.center,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withOpacity(.25 + .7 * (p * 3 - i).clamp(0.0, 1.0)))),
+      ])));
+}
+
+class _LyricLine extends StatelessWidget {
+  final String text;
+  final bool on, synced;
+  final int far;
+  final TextStyle style;
+  final TextAlign align;
+  final Color bright;
+  final VoidCallback? onTap;
+  const _LyricLine({super.key, required this.text, required this.on, required this.synced, required this.far,
+      required this.style, required this.align, required this.bright, this.onTap});
+
+  @override
+  Widget build(BuildContext c) {
+    final lit = !synced || on;
+    final color = lit ? (synced ? bright : Colors.white) : Colors.white.withOpacity(Cfg.d('lyricDim'));
+    final blur = lit ? 0.0 : min(far * 1.1, 4.0);
+    Widget t = AnimatedDefaultTextStyle(duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic, textAlign: align,
+        style: style.copyWith(color: color, shadows: on && synced ? [Shadow(color: bright.withOpacity(.5), blurRadius: 28)] : const <Shadow>[]),
+        child: Text(text));
+    t = AnimatedScale(scale: lit ? 1 : .92, duration: const Duration(milliseconds: 520), curve: Curves.easeOutCubic,
+        alignment: align == TextAlign.center ? Alignment.center : Alignment.centerLeft, child: t);
+    t = TweenAnimationBuilder<double>(tween: Tween(end: blur), duration: const Duration(milliseconds: 520), curve: Curves.easeOutCubic, child: t,
+        builder: (_, v, ch) => ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: max(v, .01), sigmaY: max(v, .01), tileMode: TileMode.decal), child: ch));
+    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: t));
   }
 }

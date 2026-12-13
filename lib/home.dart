@@ -138,8 +138,7 @@ Widget allCover(double size) => Container(width: size, height: size, alignment: 
         border: Border.all(color: red.withOpacity(.35))),
     child: CustomPaint(size: Size(size * .55, size * .44), painter: LogoPainter(.8, 1)));
 
-void reorder(BuildContext c, Coll k) => showModalBottomSheet(context: c, isScrollControlled: true,
-    useSafeArea: true, backgroundColor: surf, builder: (_) => StatefulBuilder(builder: (ctx, set) {
+void reorder(BuildContext c, Coll k) => showGlass(c, (_) => StatefulBuilder(builder: (ctx, set) {
       final l = tracksOf(k);
       return FractionallySizedBox(heightFactor: .92, child: Column(children: [
         ListTile(title: const Text('Change order', style: _head), subtitle: const Text('Drag the handles', style: _dim),
@@ -213,8 +212,51 @@ class StatsPage extends StatefulWidget {
 
 class _StatsState extends State<StatsPage> {
   int days = 7;
+
+  /// Numbers count up from zero, and count from the old value when the range changes.
+  Widget _count(num v, TextStyle s, {String suffix = ''}) => TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: v.toDouble()), duration: const Duration(milliseconds: 1000), curve: Curves.easeOutCubic,
+      builder: (_, x, __) => Text('${x.round()}$suffix', style: s));
+
+  int _streak() {
+    final now = DateTime.now();
+    bool has(int back) {
+      final m = Stats.i.secs[Stats.day(DateTime(now.year, now.month, now.day - back))] as Map?;
+      return m != null && m.values.any((v) => (v as num) > 0);
+    }
+    int n = has(0) ? 0 : 1, count = 0;
+    while (has(n)) { count++; n++; }
+    return count;
+  }
+
+  Widget _seg() => Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Glass(radius: 30, padding: const EdgeInsets.all(4),
+      child: LayoutBuilder(builder: (_, box) {
+        const vals = [7, 30, 0], labels = ['7 days', '30 days', 'All time'];
+        final w = box.maxWidth / 3, at = vals.indexOf(days);
+        return SizedBox(height: 40, child: Stack(children: [
+          AnimatedPositioned(duration: const Duration(milliseconds: 420), curve: Curves.easeOutBack, left: at * w, width: w, top: 0, bottom: 0,
+              child: DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(26), color: red.withOpacity(.9)))),
+          Row(children: [
+            for (int i = 0; i < 3; i++) Expanded(child: GestureDetector(behavior: HitTestBehavior.opaque,
+                onTap: () { buzz(); setState(() => days = vals[i]); },
+                child: Center(child: Text(labels[i], style: const TextStyle(fontWeight: FontWeight.w700))))),
+          ]),
+        ]));
+      })));
+
+  Widget _tile(IconData icon, num v, String label) => Expanded(child: Glass(radius: 22, padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, color: red, size: 22),
+        const SizedBox(height: 10),
+        _count(v, const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+        Text(label, style: _dim),
+      ])));
+
+  Widget _card(List<Widget> rows) => Padding(padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+      child: Glass(radius: 26, padding: const EdgeInsets.symmetric(vertical: 6), child: Column(children: rows)));
+
   @override
-  Widget build(BuildContext c) => ListenableBuilder(listenable: Stats.i, builder: (c, _) {
+  Widget build(BuildContext c) => ListenableBuilder(listenable: Listenable.merge([Stats.i, S.i]), builder: (c, _) {
     final secs = Stats.i.total(Stats.i.secs, days), plays = Stats.i.total(Stats.i.plays, days);
     final top = Stats.i.top(days);
     final all = secs.values.fold(0, (a, b) => a + b);
@@ -227,36 +269,72 @@ class _StatsState extends State<StatsPage> {
       if (t.artist.isNotEmpty) artists[t.artist] = (artists[t.artist] ?? 0) + secs[t.id]!;
     }
     final names = artists.keys.toList()..sort((a, b) => artists[b]!.compareTo(artists[a]!));
+    final share = top.isEmpty ? 1 : max(1, secs[top.first.id]!);
+    final perDay = all / 60 / (days == 0 ? max(1, Stats.i.secs.length) : days);
     return ListView(padding: EdgeInsets.only(bottom: MediaQuery.of(c).padding.bottom + 30), children: [
       _title('Your Stats'),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Wrap(spacing: 8, children: [
-        for (final o in const [(7, '7 days'), (30, '30 days'), (0, 'All time')])
-          ChoiceChip(label: Text(o.$2), selected: days == o.$1, onSelected: (_) => setState(() => days = o.$1)),
-      ])),
-      Container(margin: const EdgeInsets.all(20), padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(22),
-            gradient: LinearGradient(colors: [red, deep])),
+      _seg(),
+      Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 4), child: Rimmed(radius: 28, child: Container(padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(28),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [red, deep])),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${all ~/ 60}', style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w900)),
-          Text('minutes listened · ${plays.values.fold(0, (a, b) => a + b)} plays'),
+          _count(all / 60, const TextStyle(fontSize: 56, fontWeight: FontWeight.w900, height: 1.05)),
+          Text('minutes listened · ${plays.values.fold(0, (a, b) => a + b)} plays', style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 18),
-          SizedBox(height: 70, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            for (final v in week) Expanded(child: AnimatedContainer(duration: const Duration(milliseconds: 400),
-                margin: const EdgeInsets.symmetric(horizontal: 4), height: 4 + 66 * v / high,
-                decoration: BoxDecoration(color: Colors.white70, borderRadius: BorderRadius.circular(5)))),
+          SizedBox(height: 104, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            for (int n = 0; n < 7; n++) Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+              TweenAnimationBuilder<double>(tween: Tween(begin: 0.0, end: 6 + 60 * week[n] / high),
+                  duration: Duration(milliseconds: 650 + n * 90), curve: Curves.easeOutBack,
+                  builder: (_, h, __) => Container(height: max(h, 0.0), margin: const EdgeInsets.symmetric(horizontal: 5),
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(7), color: n == 6 ? Colors.white : Colors.white54))),
+              const SizedBox(height: 6),
+              Text(['M', 'T', 'W', 'T', 'F', 'S', 'S'][DateTime(now.year, now.month, now.day - (6 - n)).weekday - 1],
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: n == 6 ? Colors.white : Colors.white70)),
+            ])),
           ])),
-          const Text('Last 7 days', style: TextStyle(fontSize: 11)),
-        ])),
-      const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Top Songs', style: _head)),
+        ])))),
+      Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: Row(children: [
+        _tile(Icons.local_fire_department_rounded, _streak(), 'Day streak'),
+        const SizedBox(width: 10),
+        _tile(Icons.library_music_rounded, top.length, 'Songs played'),
+        const SizedBox(width: 10),
+        _tile(Icons.timelapse_rounded, perDay, 'Min per day'),
+      ])),
+      const Padding(padding: EdgeInsets.fromLTRB(20, 22, 20, 0), child: Text('Top Songs', style: _head)),
       if (top.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Play some music and it shows up here.', style: _dim)),
-      for (int i = 0; i < min(5, top.length); i++)
-        ListTile(leading: cover([top[i]], 46), title: Text('${i + 1}.  ${top[i].title}', maxLines: 1),
-            subtitle: Text('${secs[top[i].id]! ~/ 60} min · ${plays[top[i].id] ?? 0} plays', style: _dim),
-            onTap: () => S.i.play(top, i)),
-      if (names.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(20, 16, 20, 0), child: Text('Top Artists', style: _head)),
-      for (final n in names.take(5))
-        ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(n),
-            trailing: Text('${artists[n]! ~/ 60} min', style: _dim)),
+      if (top.isNotEmpty) _card([
+        for (int i = 0; i < min(5, top.length); i++) Appear(i, child: ListTile(
+            leading: cover([top[i]], 48), title: Text('${i + 1}.  ${top[i].title}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${secs[top[i].id]! ~/ 60} min · ${plays[top[i].id] ?? 0} plays', style: _dim),
+              const SizedBox(height: 6),
+              TweenAnimationBuilder<double>(tween: Tween(begin: 0.0, end: secs[top[i].id]! / share),
+                  duration: Duration(milliseconds: 800 + i * 120), curve: Curves.easeOutCubic,
+                  builder: (_, v, __) => ClipRRect(borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(value: v.clamp(0.0, 1.0), minHeight: 3, backgroundColor: Colors.white12, color: red))),
+            ]),
+            onTap: () { buzz(); S.i.play(top, i); })),
+      ]),
+      if (names.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(20, 22, 20, 0), child: Text('Top Artists', style: _head)),
+      if (names.isNotEmpty) _card([
+        for (int i = 0; i < min(5, names.length); i++) Appear(i, child: ListTile(
+            leading: SizedBox(width: 56, height: 56, child: Stack(clipBehavior: Clip.none, children: [
+              Positioned(left: 0, top: 4, child: Bounce(scale: .9, onTap: () { buzz(); artistSheet(c, names[i]); },
+                  child: AnimatedSwitcher(duration: const Duration(milliseconds: 450),
+                      transitionBuilder: (w, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: a, child: w)),
+                      child: KeyedSubtree(key: ValueKey(Pfps.file(names[i]) ?? ''), child: artistAvatar(names[i], 48))))),
+              Positioned(right: -8, bottom: -6, child: Bounce(scale: .8, onTap: () { buzz(); artistSheet(c, names[i]); },
+                  child: Padding(padding: const EdgeInsets.all(6), child: Container(padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: red, border: Border.all(color: bg, width: 2)),
+                      child: const Icon(Icons.edit_rounded, size: 11, color: Colors.white))))),
+            ])),
+            title: Text(names[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+            trailing: Text('${artists[names[i]]! ~/ 60} min', style: _dim),
+            onTap: () {
+              final l = top.where((t) => t.artist == names[i]).toList();
+              if (l.isNotEmpty) { buzz(); S.i.play(l, 0); }
+            })),
+      ]),
     ]);
   });
 }
