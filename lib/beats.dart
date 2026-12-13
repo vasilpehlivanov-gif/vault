@@ -2,11 +2,35 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import 'main.dart';
 import 'cfg.dart';
 import 'glass.dart';
+
+/// YouTube now rejects embeds that don't identify the app (error 152/153), so the page is
+/// loaded with the app's bundle id as its origin and the IFrame API is told the same.
+const _origin = 'https://com.vendr.vault';
+
+String _html(String id) => """<!DOCTYPE html><html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;top:0;left:0;width:100%;height:100%}</style>
+</head><body><div id="p"></div>
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+var player, pending = '$id';
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player('p', {
+    videoId: pending,
+    playerVars: {autoplay: 1, playsinline: 1, fs: 0, rel: 0, modestbranding: 1, origin: '$_origin'},
+    events: {onError: function(e) { Err.postMessage(String(e.data)); }}
+  });
+}
+function load(id) { if (player && player.loadVideoById) { player.loadVideoById(id); } else { pending = id; } }
+function pause() { if (player && player.pauseVideo) { player.pauseVideo(); } }
+</script></body></html>""";
 
 /// One YouTube beat from a search.
 class Beat {
@@ -102,14 +126,15 @@ class _BeatsState extends State<BeatsPage> {
   Beat? now;
   List<String> links = [];
   bool linksDone = false;
-  YoutubePlayerController? yt;
+  WebViewController? web;
+  String? playerErr;
   StreamSubscription? _sub;
 
   @override
   void initState() {
     super.initState();
     // If a vault song starts, stop the beat so they never play over each other.
-    _sub = S.i.p.playingStream.listen((on) { if (on) yt?.pauseVideo(); });
+    _sub = S.i.p.playingStream.listen((on) { if (on) web?.runJavaScript('pause()'); });
     try {
       saved = [for (final b in jsonDecode(_file('beatsaved.json').readAsStringSync())) Beat.fromJson(b)];
     } catch (_) {}
@@ -119,7 +144,6 @@ class _BeatsState extends State<BeatsPage> {
   @override
   void dispose() {
     _sub?.cancel();
-    yt?.close();
     q.dispose();
     keyCtl.dispose();
     focus.dispose();
@@ -174,18 +198,33 @@ class _BeatsState extends State<BeatsPage> {
   void play(Beat b) {
     buzz();
     S.i.p.pause();
-    if (yt == null) {
-      yt = YoutubePlayerController.fromVideoId(videoId: b.id, autoPlay: true,
-          params: const YoutubePlayerParams(showFullscreenButton: false, strictRelatedVideos: true));
+    if (web == null) {
+      web = _makeWeb(b.id);
     } else {
-      yt!.loadVideoById(videoId: b.id);
+      web!.runJavaScript("load('${b.id}')");
     }
-    setState(() { now = b; links = []; linksDone = false; });
+    setState(() { now = b; links = []; linksDone = false; playerErr = null; });
     ytLinks(b.id, key).then((l) {
       if (mounted && now?.id == b.id) setState(() { links = l; linksDone = true; });
     }).catchError((_) {
       if (mounted && now?.id == b.id) setState(() => linksDone = true);
     });
+  }
+
+  WebViewController _makeWeb(String id) {
+    final PlatformWebViewControllerCreationParams params = WebViewPlatform.instance is WebKitWebViewPlatform
+        ? WebKitWebViewControllerCreationParams(allowsInlineMediaPlayback: true, mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{})
+        : const PlatformWebViewControllerCreationParams();
+    return WebViewController.fromPlatformCreationParams(params)
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.black)
+      ..addJavaScriptChannel('Err', onMessageReceived: (m) { if (mounted) setState(() => playerErr = m.message); })
+      ..setNavigationDelegate(NavigationDelegate(onNavigationRequest: (r) {
+        // Keep people inside the app: only the player page itself may load as the main frame.
+        if (!r.isMainFrame || r.url.startsWith(_origin) || r.url.startsWith('about:')) return NavigationDecision.navigate;
+        return NavigationDecision.prevent;
+      }))
+      ..loadHtmlString(_html(id), baseUrl: _origin);
   }
 
   bool get isSaved => now != null && saved.any((b) => b.id == now!.id);
@@ -284,7 +323,10 @@ class _BeatsState extends State<BeatsPage> {
           border: Border.all(color: Colors.white.withOpacity(.14))),
       child: Padding(padding: const EdgeInsets.all(6), child: Column(children: [
         ClipRRect(borderRadius: BorderRadius.circular(20),
-            child: YoutubePlayer(controller: yt!, aspectRatio: 16 / 9, enableFullScreenOnVerticalDrag: false)),
+            child: AspectRatio(aspectRatio: 16 / 9, child: WebViewWidget(controller: web!))),
+        if (playerErr != null) Padding(padding: const EdgeInsets.fromLTRB(10, 10, 10, 0), child: Align(alignment: Alignment.centerLeft,
+            child: _pill(Icons.open_in_new_rounded, 'Open on YouTube',
+                () => launchUrl(Uri.parse('https://www.youtube.com/watch?v=${now!.id}'), mode: LaunchMode.externalApplication)))),
         Padding(padding: const EdgeInsets.fromLTRB(10, 10, 6, 4), child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(now!.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
@@ -298,21 +340,28 @@ class _BeatsState extends State<BeatsPage> {
       ]))));
 
   /// Links to the producer's own download or store page, taken from the video description.
-  Widget _getBeat() {
-    if (!linksDone) return const Text('Looking for the producer\'s link...', style: TextStyle(color: Colors.white38, fontSize: 13));
-    if (links.isEmpty) return const Text('No download link in the description', style: TextStyle(color: Colors.white38, fontSize: 13));
-    return Wrap(spacing: 8, runSpacing: 8, children: [
-      for (final u in links) Bounce(scale: .94, onTap: () { buzz(); launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication); },
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: red.withOpacity(.18), borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: red.withOpacity(.5))),
-          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9), child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.download_rounded, size: 18, color: red),
-            const SizedBox(width: 6),
-            Text(Uri.parse(u).host.replaceFirst('www.', ''), style: TextStyle(color: red, fontWeight: FontWeight.w700, fontSize: 14)),
-          ])))),
-    ]);
+  void copyLink() {
+    Clipboard.setData(ClipboardData(text: 'https://www.youtube.com/watch?v=${now!.id}'));
+    toast(context, 'Link copied');
   }
+
+  Widget _getBeat() => Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+    _pill(Icons.link_rounded, 'Copy link', copyLink),
+    if (!linksDone) const Text('Checking for download link...', style: TextStyle(color: Colors.white38, fontSize: 13))
+    else if (links.isEmpty) const Text('No download link', style: TextStyle(color: Colors.white38, fontSize: 13))
+    else for (final u in links) _pill(Icons.download_rounded, Uri.parse(u).host.replaceFirst('www.', ''),
+        () => launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication)),
+  ]);
+
+  Widget _pill(IconData i, String label, VoidCallback f) => Bounce(scale: .94, onTap: () { buzz(); f(); },
+    child: DecoratedBox(
+      decoration: BoxDecoration(color: red.withOpacity(.18), borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: red.withOpacity(.5))),
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9), child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(i, size: 18, color: red),
+        const SizedBox(width: 6),
+        Text(label, style: TextStyle(color: red, fontWeight: FontWeight.w700, fontSize: 14)),
+      ]))));
 
   // ---------- feed ----------
   List<Widget> _feedList() => [
