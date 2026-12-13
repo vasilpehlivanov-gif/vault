@@ -65,27 +65,37 @@ class MiniPlayer extends StatelessWidget {
               child: SlideTransition(position: Tween(begin: const Offset(0, .6), end: Offset.zero).animate(a), child: w)),
           child: S.i.cur == null ? const SizedBox(key: ValueKey('none'), width: double.infinity) : _bar(c, S.i.cur!))));
 
-  Widget _bar(BuildContext c, Track t) => Padding(key: const ValueKey('bar'), padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-    child: Bounce(scale: .975, onTap: () => openPlayer(c),
-      child: Glass(radius: 40, padding: const EdgeInsets.fromLTRB(8, 8, 8, 8), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [
-          Padding(padding: const EdgeInsets.only(left: 4), child: AnimatedSwitcher(duration: const Duration(milliseconds: 420),
-              child: KeyedSubtree(key: ValueKey(t.id), child: trackArt(t, 40)))),
-          const SizedBox(width: 12),
-          Expanded(child: swap(Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-            Text(t.artist.isEmpty ? 'VAULT' : t.artist, maxLines: 1, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-          ]), k: t.id)),
-          const PlayPause(size: 30),
-          Bounce(onTap: () { buzz(); S.i.next(); }, child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.fast_forward_rounded, size: 30))),
-        ]),
-        StreamBuilder<Duration>(stream: S.i.p.positionStream, builder: (_, __) {
-          final d = S.i.p.duration?.inMilliseconds ?? 0;
-          final v = d <= 0 ? 0.0 : (S.i.p.position.inMilliseconds / d).clamp(0.0, 1.0);
-          return Padding(padding: const EdgeInsets.fromLTRB(8, 6, 8, 2), child: ClipRRect(borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(value: v, minHeight: 3, backgroundColor: Colors.white12, color: red)));
-        }),
-      ]))));
+  /// A floating glass pill. Progress is a soft accent fill that sweeps across the glass,
+  /// so it needs no extra height and never fights the curved corners.
+  Widget _bar(BuildContext c, Track t) {
+    final art = Cfg.d('miniArt').clamp(36.0, 52.0);
+    return Padding(key: const ValueKey('bar'), padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+      child: Bounce(scale: .975, onTap: () => openPlayer(c),
+        child: SizedBox(height: 68, width: double.infinity, child: Glass(radius: 34, child: Stack(children: [
+          Positioned.fill(child: StreamBuilder<Duration>(stream: S.i.p.positionStream, builder: (_, __) {
+            final d = S.i.p.duration?.inMilliseconds ?? 0;
+            final v = d <= 0 ? 0.0 : (S.i.p.position.inMilliseconds / d).clamp(0.0, 1.0);
+            return Align(alignment: Alignment.centerLeft, child: AnimatedFractionallySizedBox(
+                duration: const Duration(milliseconds: 260), curve: Curves.linear, widthFactor: v, heightFactor: 1,
+                child: DecoratedBox(decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [red.withOpacity(.04), red.withOpacity(.34)]),
+                    border: v > .02 ? Border(right: BorderSide(color: Colors.white.withOpacity(.5), width: 1.5)) : null))));
+          })),
+          Padding(padding: const EdgeInsets.fromLTRB(10, 0, 8, 0), child: Row(children: [
+            AnimatedSwitcher(duration: const Duration(milliseconds: 420),
+                child: KeyedSubtree(key: ValueKey(t.id), child: trackArt(t, art))),
+            const SizedBox(width: 12),
+            Expanded(child: swap(Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              const SizedBox(height: 1),
+              Text(t.artist.isEmpty ? 'VAULT' : t.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white60, fontSize: 13)),
+            ]), k: t.id)),
+            const PlayPause(size: 30),
+            Bounce(onTap: () { buzz(); S.i.next(); }, child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.fast_forward_rounded, size: 30))),
+          ])),
+        ])))));
+  }
 }
 
 class FullPlayer extends StatefulWidget {

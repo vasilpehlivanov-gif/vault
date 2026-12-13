@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'main.dart';
@@ -165,42 +166,69 @@ class AlbumPage extends StatelessWidget {
   final Coll? k;
   const AlbumPage(this.k, {super.key});
 
-  Widget _button(IconData icon, String s, VoidCallback f) => Expanded(child: FilledButton.icon(
-      style: FilledButton.styleFrom(backgroundColor: Colors.white10, foregroundColor: red,
-          padding: const EdgeInsets.all(14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-      onPressed: f, icon: Icon(icon), label: Text(s, style: const TextStyle(fontWeight: FontWeight.w700))));
+  /// Blurred artwork that glows behind the glass, faded out toward the bottom.
+  Widget _backdrop(Coll? kk, double w) => Positioned(top: 0, left: 0, right: 0, height: 560,
+      child: IgnorePointer(child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [Colors.white, Colors.transparent]).createShader(r),
+          child: Opacity(opacity: .5, child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.decal),
+              child: FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: collCover(kk, 400)))))));
 
   @override
   Widget build(BuildContext c) => ListenableBuilder(listenable: S.i, builder: (c, _) {
     final kk = k;
     if (kk != null && !S.i.colls.contains(kk)) return const Scaffold();
     final l = tracksOf(kk);
-    final size = min(MediaQuery.of(c).size.width - 110, 290.0);
-    return Scaffold(
-      appBar: AppBar(actions: [
-        if (kk != null) IconButton(tooltip: 'Change order', icon: const Icon(Icons.swap_vert), onPressed: () => reorder(c, kk)),
-        if (kk != null) IconButton(tooltip: 'Cover', icon: const Icon(Icons.image_outlined), onPressed: () => go(c, CoverPage(kk))),
-        if (kk != null) collMenu(c, kk, pop: true),
-      ]),
+    final w = MediaQuery.of(c).size.width;
+    final size = min(w - 110, 290.0);
+    final top = MediaQuery.of(c).padding.top + 64;
+    return ambient(Scaffold(
+      backgroundColor: Colors.transparent,
+      extendBody: true,
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent, scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false, toolbarHeight: 64, leadingWidth: 70,
+        leading: Padding(padding: const EdgeInsets.only(left: 16),
+            child: Align(alignment: Alignment.centerLeft,
+                child: GlassCircle(icon: Icons.arrow_back_ios_new_rounded, onTap: () => Navigator.maybePop(c)))),
+        actions: [
+          if (kk != null) Padding(padding: const EdgeInsets.only(right: 16), child: GlassActions(children: [
+            glassIcon(Icons.swap_vert_rounded, () => reorder(c, kk), label: 'Change order'),
+            glassIcon(Icons.image_outlined, () => go(c, CoverPage(kk)), label: 'Cover'),
+            glassIcon(Icons.more_horiz_rounded, () => collSheet(c, kk, pop: true), label: 'More'),
+          ])),
+        ],
+      ),
       bottomNavigationBar: mini(),
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 30), children: [
-        Center(child: GestureDetector(onTap: kk == null ? null : () => go(c, CoverPage(kk)),
-            child: Vinyl(kk, min(size, (MediaQuery.of(c).size.width - 40) / 1.3)))),
-        const SizedBox(height: 20),
-        Text(kk?.name ?? 'All Songs', textAlign: TextAlign.center, style: _head),
-        Text('${kk == null ? 'Library' : kindLabel(kk.kind)} · ${l.length} songs', textAlign: TextAlign.center, style: _dim),
-        const SizedBox(height: 16),
-        Row(children: [
-          _button(Icons.play_arrow, 'Play', () { if (l.isNotEmpty) { S.i.shuffle = false; S.i.play(l, 0); } }),
-          const SizedBox(width: 12),
-          _button(Icons.shuffle, 'Shuffle', () { if (l.isNotEmpty) { S.i.shuffle = true; S.i.play(l, Random().nextInt(l.length)); } }),
+      body: Stack(children: [
+        _backdrop(kk, w),
+        ListView(padding: EdgeInsets.fromLTRB(20, top + 4, 20, S.i.cur == null ? 40 : 130), children: [
+          Center(child: GestureDetector(onTap: kk == null ? null : () => go(c, CoverPage(kk)),
+              child: Vinyl(kk, min(size, (w - 40) / 1.3)))),
+          const SizedBox(height: 22),
+          Text(kk?.name ?? 'All Songs', textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -.3)),
+          const SizedBox(height: 2),
+          Text('${kk == null ? 'Library' : kindLabel(kk.kind)} · ${l.length} songs', textAlign: TextAlign.center, style: _dim),
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(child: GlassButton(icon: Icons.play_arrow_rounded, label: 'Play',
+                onTap: () { if (l.isNotEmpty) { S.i.shuffle = false; S.i.play(l, 0); } })),
+            const SizedBox(width: 12),
+            Expanded(child: GlassButton(icon: Icons.shuffle_rounded, label: 'Shuffle',
+                onTap: () { if (l.isNotEmpty) { S.i.shuffle = true; S.i.play(l, Random().nextInt(l.length)); } })),
+          ]),
+          const SizedBox(height: 12),
+          for (int i = 0; i < l.length; i++) Appear(i, child: trow(c, l[i], l, n: i + 1, from: kk)),
+          const SizedBox(height: 14),
+          Center(child: SizedBox(width: 190, child: GlassButton(icon: Icons.add_rounded, label: 'Add Songs', height: 48,
+              onTap: () async { if (kk == null) { toast(c, await S.i.import()); } else { pickTracks(c, kk); } }))),
         ]),
-        const SizedBox(height: 10),
-        for (int i = 0; i < l.length; i++) Appear(i, child: trow(c, l[i], l, n: i + 1, from: kk)),
-        TextButton.icon(icon: const Icon(Icons.add), label: const Text('Add Songs'),
-            onPressed: kk == null ? () async => toast(c, await S.i.import()) : () => pickTracks(c, kk)),
       ]),
-    );
+    ));
   });
 }
 

@@ -188,3 +188,46 @@ class _QuotePainter extends CustomPainter {
   @override
   bool shouldRepaint(_QuotePainter o) => o.c != c || o.v != v;
 }
+
+
+/// Round glass button, like the back button in Apple Music.
+class GlassCircle extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final double size;
+  const GlassCircle({super.key, required this.icon, required this.onTap, this.size = 46});
+  @override
+  Widget build(BuildContext c) => Semantics(button: true, child: Bounce(scale: .86, onTap: () { buzz(); onTap(); },
+      child: SizedBox(width: size, height: size, child: Glass(radius: size / 2, child: Center(child: Icon(icon, size: 21))))));
+}
+
+/// One glass capsule holding a few icon buttons side by side.
+class GlassActions extends StatelessWidget {
+  final List<Widget> children;
+  const GlassActions({super.key, required this.children});
+  @override
+  Widget build(BuildContext c) => SizedBox(height: 46, child: Glass(radius: 23,
+      padding: const EdgeInsets.symmetric(horizontal: 4), child: Row(mainAxisSize: MainAxisSize.min, children: children)));
+}
+
+/// An icon that sits inside a [GlassActions] capsule.
+Widget glassIcon(IconData i, VoidCallback f, {String? label}) => Semantics(button: true, label: label,
+    child: Bounce(scale: .78, onTap: () { buzz(); f(); },
+        child: SizedBox(width: 44, height: 46, child: Icon(i, size: 22))));
+
+/// Big glass pill with an accent wash (Play / Shuffle / Add Songs).
+class GlassButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final double height;
+  const GlassButton({super.key, required this.icon, required this.label, required this.onTap, this.height = 54});
+  @override
+  Widget build(BuildContext c) => Bounce(scale: .95, onTap: () { buzz(); onTap(); },
+      child: SizedBox(height: height, child: Glass(radius: height / 2, color: red.withOpacity(.16),
+          child: Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, color: red, size: 24),
+            const SizedBox(width: 8),
+            Text(label, style: TextStyle(color: red, fontSize: 17, fontWeight: FontWeight.w700)),
+          ])))));
+}

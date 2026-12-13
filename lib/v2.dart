@@ -220,25 +220,32 @@ Widget collTile(BuildContext c, Coll? k) {
 
 Widget collMenu(BuildContext c, Coll k, {bool pop = false}) => IconButton(
     padding: EdgeInsets.zero, icon: const Icon(Icons.more_horiz, size: 20),
-    onPressed: () => showModalBottomSheet(context: c, backgroundColor: Colors.transparent, builder: (x) {
-      Widget row(IconData i, String s, VoidCallback f, [Color col = Colors.white]) => ListTile(
-          leading: Icon(i, color: col), title: Text(s, style: TextStyle(color: col, fontWeight: FontWeight.w600)),
-          onTap: () { buzz(); Navigator.pop(x); f(); });
-      return SafeArea(child: Padding(padding: const EdgeInsets.all(12), child: Glass(
-          padding: const EdgeInsets.symmetric(vertical: 12), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        ListTile(leading: collCover(k, 52), title: Text(k.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: Text('${kindLabel(k.kind)} · ${tracksOf(k).length} songs')),
-        row(Icons.edit_outlined, 'Edit name and tag', () => collDialog(c, k: k)),
-        row(Icons.image_outlined, 'Change cover', () => go(c, CoverPage(k))),
-        row(Icons.delete_outline, 'Delete project', () async {
-          if (await confirm(c, 'Delete "${k.name}"? Songs stay in your vault.')) {
-            if (pop && c.mounted) Navigator.pop(c);
-            S.i.colls.remove(k);
-            S.i.save();
-          }
-        }, red),
-      ]))));
-    }));
+    onPressed: () => collSheet(c, k, pop: pop));
+
+void collSheet(BuildContext c, Coll k, {bool pop = false}) => showGlass(c, (x) {
+  Widget row(int n, IconData i, String s, VoidCallback f, [Color? col]) =>
+      glassItem(i, s, () { Navigator.pop(x); f(); }, color: col, n: n);
+  return Column(mainAxisSize: MainAxisSize.min, children: [
+    Padding(padding: const EdgeInsets.fromLTRB(24, 4, 24, 10), child: Row(children: [
+      collCover(k, 56),
+      const SizedBox(width: 14),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(k.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        Text('${kindLabel(k.kind)} · ${tracksOf(k).length} songs', style: const TextStyle(color: grey, fontSize: 13)),
+      ])),
+    ])),
+    row(0, Icons.edit_outlined, 'Edit name and tag', () => collDialog(c, k: k)),
+    row(1, Icons.image_outlined, 'Change cover', () => go(c, CoverPage(k))),
+    row(2, Icons.delete_outline_rounded, 'Delete project', () async {
+      if (await confirm(c, 'Delete "${k.name}"? Songs stay in your vault.')) {
+        if (pop && c.mounted) Navigator.pop(c);
+        S.i.colls.remove(k);
+        S.i.save();
+      }
+    }, red),
+    const SizedBox(height: 8),
+  ]);
+});
 
 Widget _mi(IconData i, String t, String s, VoidCallback f) => InkWell(onTap: f, child: Padding(padding: const EdgeInsets.all(16),
     child: Row(children: [
