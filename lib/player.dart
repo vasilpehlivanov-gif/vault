@@ -81,7 +81,7 @@ class MiniPlayer extends StatelessWidget {
                     gradient: LinearGradient(colors: [red.withOpacity(.04), red.withOpacity(.34)]),
                     border: v > .02 ? Border(right: BorderSide(color: Colors.white.withOpacity(.5), width: 1.5)) : null))));
           })),
-          Padding(padding: const EdgeInsets.fromLTRB(10, 0, 8, 0), child: Row(children: [
+          Positioned.fill(child: Padding(padding: const EdgeInsets.fromLTRB(10, 0, 8, 0), child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             AnimatedSwitcher(duration: const Duration(milliseconds: 420),
                 child: KeyedSubtree(key: ValueKey(t.id), child: trackArt(t, art))),
             const SizedBox(width: 12),
@@ -93,7 +93,7 @@ class MiniPlayer extends StatelessWidget {
             ]), k: t.id)),
             const PlayPause(size: 30),
             Bounce(onTap: () { buzz(); S.i.next(); }, child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.fast_forward_rounded, size: 30))),
-          ])),
+          ]))),
         ])))));
   }
 }
