@@ -1,0 +1,195 @@
+import 'dart:io';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'main.dart';
+import 'v2.dart';
+import 'stats.dart';
+
+const _big = TextStyle(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -.5);
+const _head = TextStyle(fontSize: 21, fontWeight: FontWeight.w700);
+const _dim = TextStyle(color: grey, fontSize: 13);
+
+Widget cover(List<Track> l, double size) {
+  for (final t in l) {
+    if (t.artwork.isNotEmpty && File(t.artwork).existsSync()) {
+      return ClipRRect(borderRadius: BorderRadius.circular(12),
+          child: Image.file(File(t.artwork), width: size, height: size, fit: BoxFit.cover));
+    }
+  }
+  return art(size);
+}
+
+Widget _title(String s, [Widget? action]) => Padding(padding: const EdgeInsets.fromLTRB(20, 18, 12, 8),
+    child: Row(children: [Expanded(child: Text(s, style: _big)), if (action != null) action]));
+
+class AppleShell extends StatefulWidget {
+  const AppleShell({super.key});
+  @override
+  State<AppleShell> createState() => _ShellState();
+}
+
+class _ShellState extends State<AppleShell> {
+  int tab = 0;
+  @override
+  void initState() {
+    super.initState();
+    Stats.i.start();
+  }
+
+  @override
+  Widget build(BuildContext c) => ListenableBuilder(listenable: S.i, builder: (c, _) => Scaffold(
+    body: SafeArea(bottom: false, child: AnimatedSwitcher(duration: const Duration(milliseconds: 250),
+      child: KeyedSubtree(key: ValueKey(tab),
+          child: [ListenNow(), LibraryTab(), StatsPage(), SearchPage()][tab]))),
+    bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+      if (S.i.cur != null) const Padding(padding: EdgeInsets.symmetric(horizontal: 8),
+          child: ClipRRect(borderRadius: BorderRadius.all(Radius.circular(14)), child: MiniPlayer())),
+      NavigationBar(height: 64, backgroundColor: bg, selectedIndex: tab,
+          onDestinationSelected: (i) => setState(() => tab = i), destinations: const [
+        NavigationDestination(icon: Icon(Icons.play_circle_fill), label: 'Listen Now'),
+        NavigationDestination(icon: Icon(Icons.library_music), label: 'Library'),
+        NavigationDestination(icon: Icon(Icons.bar_chart), label: 'Stats'),
+        NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
+      ]),
+    ]),
+  ));
+}
+
+Widget _shelf(BuildContext c, String name, List<Track> l) => l.isEmpty ? const SizedBox() : Column(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 10), child: Text(name, style: _head)),
+  SizedBox(height: 215, child: ListView.separated(scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 20), itemCount: min(l.length, 12),
+      separatorBuilder: (_, __) => const SizedBox(width: 14),
+      itemBuilder: (_, i) => Appear(i, child: Press(onTap: () => S.i.play(l, i),
+          child: SizedBox(width: 160, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            cover([l[i]], 160),
+            const SizedBox(height: 8),
+            Text(l[i].title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(l[i].artist.isEmpty ? 'VAULT' : l[i].artist, maxLines: 1, style: _dim),
+          ])))))),
+]);
+
+class ListenNow extends StatelessWidget {
+  const ListenNow({super.key});
+  @override
+  Widget build(BuildContext c) => ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+    _title('Listen Now', IconButton(icon: const Icon(Icons.settings_outlined), onPressed: () => go(c, const SettingsPage()))),
+    if (S.i.tracks.isEmpty) Padding(padding: const EdgeInsets.all(40), child: FilledButton.icon(
+        onPressed: () async => toast(c, await S.i.import()),
+        icon: const Icon(Icons.add), label: const Text('Import your music'))),
+    _shelf(c, 'Recently Added', tracksOf(null)),
+    _shelf(c, 'On Repeat', Stats.i.top(30)),
+  ]);
+}
+
+class LibraryTab extends StatelessWidget {
+  const LibraryTab({super.key});
+  @override
+  Widget build(BuildContext c) {
+    final items = <Coll?>[null, ...S.i.colls];
+    return CustomScrollView(slivers: [
+      SliverToBoxAdapter(child: _title('Library',
+          IconButton(icon: const Icon(Icons.add, color: red, size: 30), onPressed: () => addMenu(c)))),
+      SliverPadding(padding: const EdgeInsets.all(20), sliver: SliverGrid(
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 220, crossAxisSpacing: 16, mainAxisSpacing: 16, childAspectRatio: .74),
+        delegate: SliverChildBuilderDelegate((_, i) => Appear(i, child: collTile(c, items[i])), childCount: items.length))),
+    ]);
+  }
+}
+
+class AlbumPage extends StatelessWidget {
+  final Coll? k;
+  const AlbumPage(this.k, {super.key});
+
+  Widget _button(IconData icon, String s, VoidCallback f) => Expanded(child: FilledButton.icon(
+      style: FilledButton.styleFrom(backgroundColor: Colors.white10, foregroundColor: red,
+          padding: const EdgeInsets.all(14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+      onPressed: f, icon: Icon(icon), label: Text(s, style: const TextStyle(fontWeight: FontWeight.w700))));
+
+  @override
+  Widget build(BuildContext c) => ListenableBuilder(listenable: S.i, builder: (c, _) {
+    final kk = k;
+    if (kk != null && !S.i.colls.contains(kk)) return const Scaffold();
+    final l = tracksOf(kk);
+    final size = min(MediaQuery.of(c).size.width - 110, 290.0);
+    return Scaffold(
+      appBar: AppBar(actions: [if (kk != null) collMenu(c, kk, pop: true)]),
+      bottomNavigationBar: mini(),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 30), children: [
+        Center(child: DecoratedBox(decoration: const BoxDecoration(boxShadow: [
+          BoxShadow(color: Colors.black87, blurRadius: 40, offset: Offset(0, 18))]), child: cover(l, size))),
+        const SizedBox(height: 20),
+        Text(kk?.name ?? 'All Songs', textAlign: TextAlign.center, style: _head),
+        Text('${kk == null ? 'Library' : kindLabel(kk.kind)} · ${l.length} songs', textAlign: TextAlign.center, style: _dim),
+        const SizedBox(height: 16),
+        Row(children: [
+          _button(Icons.play_arrow, 'Play', () { if (l.isNotEmpty) { S.i.shuffle = false; S.i.play(l, 0); } }),
+          const SizedBox(width: 12),
+          _button(Icons.shuffle, 'Shuffle', () { if (l.isNotEmpty) { S.i.shuffle = true; S.i.play(l, Random().nextInt(l.length)); } }),
+        ]),
+        const SizedBox(height: 10),
+        for (int i = 0; i < l.length; i++) Appear(i, child: trow(c, l[i], l, n: i + 1, from: kk)),
+        TextButton.icon(icon: const Icon(Icons.add), label: const Text('Add Songs'),
+            onPressed: kk == null ? () async => toast(c, await S.i.import()) : () => pickTracks(c, kk)),
+      ]),
+    );
+  });
+}
+
+class StatsPage extends StatefulWidget {
+  const StatsPage({super.key});
+  @override
+  State<StatsPage> createState() => _StatsState();
+}
+
+class _StatsState extends State<StatsPage> {
+  int days = 7;
+  @override
+  Widget build(BuildContext c) => ListenableBuilder(listenable: Stats.i, builder: (c, _) {
+    final secs = Stats.i.total(Stats.i.secs, days), plays = Stats.i.total(Stats.i.plays, days);
+    final top = Stats.i.top(days);
+    final all = secs.values.fold(0, (a, b) => a + b);
+    final now = DateTime.now();
+    final week = [for (int n = 6; n >= 0; n--) (Stats.i.secs[Stats.day(DateTime(now.year, now.month, now.day - n))]
+        as Map? ?? {}).values.fold(0, (int a, b) => a + (b as num).toInt())];
+    final high = max(1, week.reduce(max));
+    final artists = <String, int>{};
+    for (final t in top) {
+      if (t.artist.isNotEmpty) artists[t.artist] = (artists[t.artist] ?? 0) + secs[t.id]!;
+    }
+    final names = artists.keys.toList()..sort((a, b) => artists[b]!.compareTo(artists[a]!));
+    return ListView(padding: const EdgeInsets.only(bottom: 30), children: [
+      _title('Your Stats'),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Wrap(spacing: 8, children: [
+        for (final o in const [(7, '7 days'), (30, '30 days'), (0, 'All time')])
+          ChoiceChip(label: Text(o.$2), selected: days == o.$1, onSelected: (_) => setState(() => days = o.$1)),
+      ])),
+      Container(margin: const EdgeInsets.all(20), padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(22),
+            gradient: const LinearGradient(colors: [red, deep])),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${all ~/ 60}', style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w900)),
+          Text('minutes listened · ${plays.values.fold(0, (a, b) => a + b)} plays'),
+          const SizedBox(height: 18),
+          SizedBox(height: 70, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            for (final v in week) Expanded(child: AnimatedContainer(duration: const Duration(milliseconds: 400),
+                margin: const EdgeInsets.symmetric(horizontal: 4), height: 4 + 66 * v / high,
+                decoration: BoxDecoration(color: Colors.white70, borderRadius: BorderRadius.circular(5)))),
+          ])),
+          const Text('Last 7 days', style: TextStyle(fontSize: 11)),
+        ])),
+      const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Top Songs', style: _head)),
+      if (top.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Play some music and it shows up here.', style: _dim)),
+      for (int i = 0; i < min(5, top.length); i++)
+        ListTile(leading: cover([top[i]], 46), title: Text('${i + 1}.  ${top[i].title}', maxLines: 1),
+            subtitle: Text('${secs[top[i].id]! ~/ 60} min · ${plays[top[i].id] ?? 0} plays', style: _dim),
+            onTap: () => S.i.play(top, i)),
+      if (names.isNotEmpty) const Padding(padding: EdgeInsets.fromLTRB(20, 16, 20, 0), child: Text('Top Artists', style: _head)),
+      for (final n in names.take(5))
+        ListTile(leading: const CircleAvatar(child: Icon(Icons.person)), title: Text(n),
+            trailing: Text('${artists[n]! ~/ 60} min', style: _dim)),
+    ]);
+  });
+}
